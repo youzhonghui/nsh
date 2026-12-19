@@ -225,7 +225,9 @@ pub(crate) trait Driver: Send {
     fn end_audio(&mut self) -> Result<(), String> {
         Err(headless_only("ending a player"))
     }
-    fn texts(&mut self) -> Result<Vec<String>, String>;
+    /// The texts on screen, in order; with a selector, the text each view
+    /// it matches shows ([`crate::screen::Screen::match_texts`]).
+    fn texts(&mut self, selector: Option<&str>) -> Result<Vec<String>, String>;
     /// Why the app's engine stopped (its thread panicked), when no step
     /// failed with it yet: the test fails with it even when no step came
     /// after. Given once.
@@ -233,7 +235,6 @@ pub(crate) trait Driver: Send {
         None
     }
     fn count(&mut self, selector: &str) -> Result<usize, String>;
-    fn texts_of(&mut self, selector: &str) -> Result<Vec<String>, String>;
     fn enabled(&mut self, selector: &str) -> Result<bool, String>;
     fn shows(&mut self, selector: &str) -> Result<bool, String>;
     fn value(&mut self, selector: &str) -> Result<Option<String>, String>;
@@ -515,22 +516,21 @@ impl Driver for Headless {
     fn unreported_stop(&mut self) -> Option<String> {
         Headless::unreported_stop(self)
     }
-    fn texts(&mut self) -> Result<Vec<String>, String> {
+    fn texts(&mut self, selector: Option<&str>) -> Result<Vec<String>, String> {
         self.catch_up();
-        Ok(self
-            .screen()
-            .texts()
-            .into_iter()
-            .map(str::to_owned)
-            .collect())
+        match selector {
+            Some(selector) => self.screen().match_texts(selector),
+            None => Ok(self
+                .screen()
+                .texts()
+                .into_iter()
+                .map(str::to_owned)
+                .collect()),
+        }
     }
     fn count(&mut self, selector: &str) -> Result<usize, String> {
         self.catch_up();
         self.screen().count(selector)
-    }
-    fn texts_of(&mut self, selector: &str) -> Result<Vec<String>, String> {
-        self.catch_up();
-        self.screen().texts_of(selector)
     }
     fn enabled(&mut self, selector: &str) -> Result<bool, String> {
         self.catch_up();
@@ -1082,16 +1082,13 @@ impl Driver for Remote {
         };
         self.action(TestStep::AnswerDialog { button })
     }
-    fn texts(&mut self) -> Result<Vec<String>, String> {
-        self.query(TestStep::Texts)
+    fn texts(&mut self, selector: Option<&str>) -> Result<Vec<String>, String> {
+        self.query(TestStep::Texts {
+            selector: selector.map(Into::into),
+        })
     }
     fn count(&mut self, selector: &str) -> Result<usize, String> {
         self.query(TestStep::Count {
-            selector: selector.into(),
-        })
-    }
-    fn texts_of(&mut self, selector: &str) -> Result<Vec<String>, String> {
-        self.query(TestStep::TextsOf {
             selector: selector.into(),
         })
     }
