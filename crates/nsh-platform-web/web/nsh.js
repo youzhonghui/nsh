@@ -475,6 +475,9 @@ const KEYFRAMES = `
 :where(.nsh-box-none > *) { pointer-events: auto; }
 .nsh-box-none { pointer-events: none; }
 .nsh-inert, .nsh-inert * { pointer-events: none !important; }
+/* A view that can show nothing and take nothing (\`updateAsleep\`): the browser skips its subtree's style, layout and
+   paint. */
+.nsh-asleep { content-visibility: hidden; }
 .nsh-clip { overflow: clip; }
 /* \`hitSlop\`: a view takes presses this far around its bounds, as on the native backends. The browser hit-tests
    the box around it as the view: outside its parent too, under the views drawn over it, and cut by an ancestor
@@ -1141,6 +1144,20 @@ function restoreTransform(el) {
 }
 
 /** Puts `el` in class `name` in place of its previous one of `slot`. */
+/** When a change of `prop` under the transitions of rule `style` has
+ * ended (ms after it): 0 when it does not transition. */
+function transitionEnd(style, prop) {
+  const props = (style.transitionProperty || "").split(",").map((p) => p.trim());
+  const i = props.findIndex((p) => p === prop || p === "all");
+  if (i < 0) return 0;
+  const ms = (list) => {
+    const all = (list || "0s").split(",");
+    const v = all[i % all.length].trim();
+    return (parseFloat(v) || 0) * (v.endsWith("ms") ? 1 : 1000);
+  };
+  return Math.max(0, ms(style.transitionDuration) + ms(style.transitionDelay));
+}
+
 function swapClass(el, slot, name) {
   const old = el[slot];
   if (old === name) return;
@@ -4216,6 +4233,7 @@ class Player {
     const el = this.view(id);
     if (!el) return;
     swapClass(el, "_class", this.styleClass(css));
+    this.updateAsleep(el);
     if (el._screen) this.screenFill(el);
     const nextTransform = transform || "";
     if (nextTransform !== (el._transform || "")) {
@@ -4369,6 +4387,7 @@ class Player {
     const shown = prop === "border-color" || prop === "color" ? el._animation[prop] : el.style.getPropertyValue(prop);
     if (shown === value) return;
     el._animation[prop] = value;
+    if (prop === "opacity") this.updateAsleep(el);
     if (prop === "border-color") {
       // Borders are drawn by an overlay.
       if (el._border) el._border.style.borderColor = value;
@@ -4784,6 +4803,42 @@ class Player {
     this.call((w) => w.nsh_states(el._id, next));
   }
 
+  /**
+   * Puts view `el` to sleep while it can show nothing and take nothing:
+   * its style's opacity is 0, no animation writes its opacity, and it takes
+   * no pointer events (a page stacked under the shown one, a menu closed
+   * with `opacity-0 pointer-events-none`). Asleep (`.nsh-asleep`:
+   * `content-visibility: hidden`), its subtree costs the browser no style,
+   * layout or paint, so the animations and changes inside it are free while
+   * no one can see them; a page of a few such screens otherwise repaints all
+   * of them for each frame a spinner on one of them draws. Nothing else
+   * changes: the engine lays it out (its frames are inline), its texts and
+   * accessibility labels stay. It falls asleep once its opacity transition
+   * has ended, and wakes in the batch that shows it or makes it a target.
+   */
+  updateAsleep(el) {
+    const style = CLASSES.rules.get(el._class)?.style;
+    const asleep = style?.opacity === "0" && !el._animation?.opacity && el.classList.contains("nsh-inert");
+    if (asleep === !!el._asleep) return;
+    el._asleep = asleep;
+    clearTimeout(el._asleepTimer);
+    if (!asleep) {
+      el.classList.remove("nsh-asleep");
+      return;
+    }
+    const wait = transitionEnd(style, "opacity");
+    if (!wait) {
+      el.classList.add("nsh-asleep");
+      return;
+    }
+    // Looked up when it fires: `retag` may have replaced the element.
+    const id = el._id;
+    el._asleepTimer = setTimeout(() => {
+      const now = this.views.get(id);
+      if (now?._asleep) now.classList.add("nsh-asleep");
+    }, wait);
+  }
+
   op_vp([, id, props]) {
     let el = this.view(id);
     if (!el) return;
@@ -4807,6 +4862,7 @@ class Player {
     else delete el.dataset.testid;
     const pe = props.pointerEvents;
     el.classList.toggle("nsh-inert", pe === "none");
+    this.updateAsleep(el);
     el.classList.toggle("nsh-box-none", pe === "box-none");
     el.classList.toggle("nsh-area", !!props.selectableView);
     // `hitSlop`, as [top, right, bottom, left]: the box around the view `.nsh-slop` draws for the hit test.
