@@ -4605,7 +4605,7 @@ fn scrolls_to_top_reaches_the_scroll_behavior() {
     assert_eq!(behavior(&batch).map(|b| b.scrolls_to_top), Some(true));
 }
 
-/// `smoothWheel` and `wheelLineHeight` reach the scroll view's mounted
+/// `smoothWheel`, `wheelMomentum` and `wheelLineHeight` reach the scroll view's mounted
 /// behavior (the desktops scroll mouse wheels from it): off and the
 /// platform's line by default, set when the app says so (a negative height
 /// as none), and back to the defaults once the app drops them (the reset
@@ -4620,7 +4620,7 @@ fn smooth_wheel_and_wheel_line_height_reach_the_scroll_behavior() {
         })
     }
     let b = ScrollBehavior::default();
-    assert!(!b.smooth_wheel);
+    assert!(!b.smooth_wheel && !b.wheel_momentum);
     assert_eq!(b.wheel_line_height, Points::ZERO);
     // Props of every platform: their own names decode.
     let mut cx = HostCx::for_element(Tag::Scroll);
@@ -4628,6 +4628,11 @@ fn smooth_wheel_and_wheel_line_height_reach_the_scroll_behavior() {
         .expect("a scroll prop")
         .expect("a value");
     assert_eq!(smooth, Prop::Scroll(ScrollProp::SmoothWheel(true)));
+    let momentum =
+        <Prop as HostProps>::decode("wheelMomentum", &HostTestValue::Bool(true), &mut cx)
+            .expect("a scroll prop")
+            .expect("a value");
+    assert_eq!(momentum, Prop::Scroll(ScrollProp::WheelMomentum(true)));
     let line =
         <Prop as HostProps>::decode("wheelLineHeight", &HostTestValue::Number(40.0), &mut cx)
             .expect("a scroll prop")
@@ -4650,6 +4655,10 @@ fn smooth_wheel_and_wheel_line_height_reach_the_scroll_behavior() {
             },
             Op::SetProp {
                 id: 2,
+                prop: momentum.clone(),
+            },
+            Op::SetProp {
+                id: 2,
                 prop: line.clone(),
             },
             Op::Insert {
@@ -4660,7 +4669,7 @@ fn smooth_wheel_and_wheel_line_height_reach_the_scroll_behavior() {
         ],
     );
     let b = behavior(&c.commit().unwrap()).unwrap();
-    assert!(b.smooth_wheel);
+    assert!(b.smooth_wheel && b.wheel_momentum);
     assert_eq!(b.wheel_line_height, Points(40.0));
     apply(
         &mut c,
@@ -4684,12 +4693,16 @@ fn smooth_wheel_and_wheel_line_height_reach_the_scroll_behavior() {
             },
             Op::SetProp {
                 id: 2,
+                prop: <Prop as HostProps>::reset(&momentum).unwrap(),
+            },
+            Op::SetProp {
+                id: 2,
                 prop: <Prop as HostProps>::reset(&line).unwrap(),
             },
         ],
     );
     let b = behavior(&c.commit().unwrap()).unwrap();
-    assert!(!b.smooth_wheel);
+    assert!(!b.smooth_wheel && !b.wheel_momentum);
     assert_eq!(b.wheel_line_height, Points::ZERO);
 }
 
